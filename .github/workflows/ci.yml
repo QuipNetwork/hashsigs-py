@@ -2,70 +2,123 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 name: CI
+
 on:
   push:
-    branches: [ main, master ]
+    branches: [main, master]
   pull_request:
-    branches: [ main, master ]
+    branches: [main, master]
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   pure-python:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, amd64, docker]
+    if: >-
+      github.repository_owner == 'QuipNetwork' &&
+      (github.event_name != 'pull_request' ||
+       github.event.pull_request.head.repo.full_name == github.repository) &&
+      (github.event.pull_request.head.repo.full_name == github.repository ||
+       github.event.pull_request.head.repo.full_name == null ||
+       github.event.pull_request.head.repo.full_name == '')
+    permissions:
+      contents: read
+      actions: write
     strategy:
       matrix:
         python-version: ["3.8", "3.9", "3.10", "3.11", "3.12", "3.13"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
+
       - name: Install deps
         run: |
+          set -euo pipefail
           python -m pip install --upgrade pip
           pip install -e .[dev]
           pip install pycryptodome
-      - name: Run lint/type/coverage
+
+      - name: Run lint, type check, and coverage
         env:
           HASHSIGS_BUILD_RUST: "0"
         run: |
+          set -euo pipefail
           flake8 .
           ruff check .
           mypy hashsigs
           pytest -q --cov=hashsigs --cov-report=xml:coverage.xml -m "not requires_rust"
-      - name: Upload coverage to GitHub (Artifact)
-        uses: actions/upload-artifact@v4
+
+      - name: Upload coverage
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-${{ matrix.python-version }}
           path: coverage.xml
 
   rust-backend:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, amd64, docker]
+    if: >-
+      github.repository_owner == 'QuipNetwork' &&
+      (github.event_name != 'pull_request' ||
+       github.event.pull_request.head.repo.full_name == github.repository) &&
+      (github.event.pull_request.head.repo.full_name == github.repository ||
+       github.event.pull_request.head.repo.full_name == null ||
+       github.event.pull_request.head.repo.full_name == '')
+    permissions:
+      contents: read
+      actions: write
     strategy:
       matrix:
         python-version: ["3.11"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
-      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+
       - name: Install deps
         run: |
+          set -euo pipefail
           python -m pip install --upgrade pip
           pip install -v -e .[rust,dev]
           pip install pycryptodome
+
       - name: Build rust extension
         env:
           HASHSIGS_BUILD_RUST: "1"
         run: |
+          set -euo pipefail
           python -c "import hashsigs._rust as m; import sys; print('rust ext ok', m)"
-      - name: Run tests (rust) with coverage
+
+      - name: Run tests with coverage
         env:
           HASHSIGS_BUILD_RUST: "1"
-        run: pytest -q --cov=hashsigs --cov-report=xml:coverage.xml
-      - name: Upload coverage to GitHub (Artifact)
-        uses: actions/upload-artifact@v4
+        run: |
+          set -euo pipefail
+          pytest -q --cov=hashsigs --cov-report=xml:coverage.xml
+
+      - name: Upload coverage
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-rust-${{ matrix.python-version }}
           path: coverage.xml
-
