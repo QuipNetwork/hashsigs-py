@@ -85,6 +85,15 @@ jobs:
           python -m pip install --upgrade pip
           pip install build setuptools-rust
 
+      # setuptools-rust runs cargo without --locked, so an out-of-date lock file
+      # would be updated silently. Fail on it here instead.
+      - name: Check the lock file
+        if: matrix.build_rust == '1'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo metadata --locked --format-version 1 --manifest-path python-bindings/Cargo.toml >/dev/null
+
       - name: Build wheel
         env:
           HASHSIGS_BUILD_RUST: ${{ matrix.build_rust }}
