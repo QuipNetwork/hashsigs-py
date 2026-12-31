@@ -114,6 +114,9 @@ jobs:
         run: |
           set -euo pipefail
           python -m pip install --upgrade pip
+          # setuptools-rust runs cargo without --locked, so an out-of-date lock
+          # file would be updated silently. Fail on it here instead.
+          cargo metadata --locked --format-version 1 --manifest-path python-bindings/Cargo.toml >/dev/null
           pip install -v -e .[rust,dev]
           pip install pycryptodome
 
